@@ -1,8 +1,17 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Trash2, FolderOpen, Folder, X, AlertCircle, FolderPlus } from 'lucide-react';
+import { Plus, Trash2, FolderOpen, Folder, X, AlertCircle, FolderPlus, Pencil, Check } from 'lucide-react';
 import { Project } from '@/types';
+
+// Matches the CLI's UUID v4-ish conversation id pattern
+// (kept in sync with chatgpt-prompt-runner/src/main.ts).
+const CONVERSATION_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isValidConversationId(value: string): boolean {
+  return CONVERSATION_ID_PATTERN.test(value.trim());
+}
 
 interface ProjectSelectorProps {
   projects: Project[];
@@ -10,6 +19,10 @@ interface ProjectSelectorProps {
   onSelect: (project: Project) => void;
   onAdd: (project: Omit<Project, 'id'>) => void;
   onRemove: (projectId: string) => void;
+  onUpdate: (projectId: string, updates: Partial<Project>) => void;
+  /** Bumped by the parent to ask the selector to open the inline session
+   *  editor for the currently selected project. */
+  editSessionRequest?: number;
 }
 
 // Common project locations for quick access
@@ -31,11 +44,27 @@ export function ProjectSelector({
   onSelect,
   onAdd,
   onRemove,
+  onUpdate,
+  editSessionRequest,
 }: ProjectSelectorProps) {
   const [showAddForm, setShowAddForm] = useState(false);
-  const [newProject, setNewProject] = useState({ name: '', folderPath: '' });
+  const [newProject, setNewProject] = useState({ name: '', folderPath: '', conversationId: '' });
   const [error, setError] = useState('');
   const [isDragging, setIsDragging] = useState(false);
+  const [editingSessionFor, setEditingSessionFor] = useState<string | null>(null);
+  const [editingSessionValue, setEditingSessionValue] = useState('');
+  const [editingSessionError, setEditingSessionError] = useState('');
+
+  // When the parent bumps editSessionRequest, open the editor for the
+  // currently selected project. Effect-driven so the user can keep the sidebar
+  // closed and still have it open via the "Add session" link in RunnerPanel.
+  useEffect(() => {
+    if (editSessionRequest && selectedProject) {
+      setEditingSessionFor(selectedProject.id);
+      setEditingSessionValue(selectedProject.conversationId ?? '');
+      setEditingSessionError('');
+    }
+  }, [editSessionRequest, selectedProject]);
 
   // Native folder picker using Electron
   const handlePickFolder = async () => {
@@ -123,6 +152,7 @@ export function ProjectSelector({
     setNewProject({
       name: name.replace(/-/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
       folderPath: path,
+      conversationId: '',
     });
     setError('');
   };
@@ -145,13 +175,46 @@ export function ProjectSelector({
       return;
     }
 
+    // Optional conversation id, but if provided it must be a valid UUID
+    const trimmedId = newProject.conversationId.trim();
+    if (trimmedId && !isValidConversationId(trimmedId)) {
+      setError('ChatGPT session ID must be a UUID (e.g. 6a4e65f1-09d4-83ea-9b97-91d8ce1ebdbb)');
+      return;
+    }
+
     onAdd({
       name: newProject.name.trim(),
       folderPath: path,
+      conversationId: trimmedId || undefined,
     });
 
-    setNewProject({ name: '', folderPath: '' });
+    setNewProject({ name: '', folderPath: '', conversationId: '' });
     setShowAddForm(false);
+  };
+
+  const startEditingSession = (project: Project) => {
+    setEditingSessionFor(project.id);
+    setEditingSessionValue(project.conversationId ?? '');
+    setEditingSessionError('');
+  };
+
+  const cancelEditingSession = () => {
+    setEditingSessionFor(null);
+    setEditingSessionValue('');
+    setEditingSessionError('');
+  };
+
+  const saveEditingSession = () => {
+    if (!editingSessionFor) return;
+    const trimmed = editingSessionValue.trim();
+    if (trimmed && !isValidConversationId(trimmed)) {
+      setEditingSessionError('Must be a UUID (e.g. 6a4e65f1-09d4-83ea-9b97-91d8ce1ebdbb)');
+      return;
+    }
+    onUpdate(editingSessionFor, { conversationId: trimmed || undefined });
+    setEditingSessionFor(null);
+    setEditingSessionValue('');
+    setEditingSessionError('');
   };
 
   return (
@@ -214,6 +277,17 @@ export function ProjectSelector({
             </button>
           </div>
 
+          <input
+            type="text"
+            placeholder="ChatGPT session ID (optional, e.g. 6a4e65f1-09d4-83ea-9b97-91d8ce1ebdbb)"
+            value={newProject.conversationId}
+            onChange={(e) => setNewProject({ ...newProject, conversationId: e.target.value })}
+            className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded text-sm text-white placeholder-gray-500 focus:border-blue-500 focus:outline-none font-mono"
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+          />
+
           {/* Quick path suggestions */}
           <div className="pt-1">
             <p className="text-xs text-gray-500 mb-2">Quick select:</p>
@@ -273,38 +347,138 @@ export function ProjectSelector({
       )}
 
       <div className="space-y-1">
-        {projects.map((project) => (
-          <div
-            key={project.id}
-            className={`group flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer transition-colors ${
-              selectedProject?.id === project.id
-                ? 'bg-blue-600/20 border border-blue-500/30'
-                : 'hover:bg-gray-800 border border-transparent'
-            }`}
-            onClick={() => onSelect(project)}
-          >
-            {selectedProject?.id === project.id ? (
-              <FolderOpen size={16} className="text-blue-400" />
-            ) : (
-              <Folder size={16} className="text-gray-400" />
-            )}
-            <div className="flex-1 min-w-0">
-              <span className="block text-sm text-white truncate">{project.name}</span>
-              <span className="block text-xs text-gray-500 truncate" title={project.folderPath}>
-                {project.folderPath}
-              </span>
-            </div>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onRemove(project.id);
-              }}
-              className="p-1 text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+        {projects.map((project) => {
+          const hasSession = !!project.conversationId;
+          const isEditingSession = editingSessionFor === project.id;
+
+          return (
+            <div
+              key={project.id}
+              className={`group rounded-lg cursor-pointer transition-colors border ${
+                selectedProject?.id === project.id
+                  ? 'bg-blue-600/20 border-blue-500/30'
+                  : 'hover:bg-gray-800 border-transparent'
+              }`}
+              onClick={() => onSelect(project)}
             >
-              <Trash2 size={14} />
-            </button>
-          </div>
-        ))}
+              <div className="flex items-center gap-2 px-3 py-2">
+                {selectedProject?.id === project.id ? (
+                  <FolderOpen size={16} className="text-blue-400" />
+                ) : (
+                  <Folder size={16} className="text-gray-400" />
+                )}
+                <div className="flex-1 min-w-0">
+                  <span className="block text-sm text-white truncate">{project.name}</span>
+                  <span
+                    className="block text-xs text-gray-500 truncate"
+                    title={project.folderPath}
+                  >
+                    {project.folderPath}
+                  </span>
+                </div>
+
+                {hasSession && !isEditingSession && (
+                  <span
+                    className="hidden group-hover:inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded"
+                    title={`Session: ${project.conversationId}`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    session
+                  </span>
+                )}
+
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isEditingSession) {
+                      cancelEditingSession();
+                    } else {
+                      startEditingSession(project);
+                    }
+                  }}
+                  className="p-1 text-gray-500 hover:text-blue-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                  title={hasSession ? 'Edit session ID' : 'Set session ID'}
+                >
+                  <Pencil size={14} />
+                </button>
+
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRemove(project.id);
+                  }}
+                  className="p-1 text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                  title="Remove project"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+
+              {isEditingSession && (
+                <div
+                  className="px-3 pb-3 pt-1 space-y-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <label className="block text-[10px] uppercase tracking-wider text-gray-500">
+                    ChatGPT session ID
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={editingSessionValue}
+                      onChange={(e) => {
+                        setEditingSessionValue(e.target.value);
+                        if (editingSessionError) setEditingSessionError('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') saveEditingSession();
+                        if (e.key === 'Escape') cancelEditingSession();
+                      }}
+                      placeholder="6a4e65f1-09d4-83ea-9b97-91d8ce1ebdbb"
+                      className="flex-1 px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-xs text-white placeholder-gray-500 focus:border-blue-500 focus:outline-none font-mono"
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                    />
+                    <button
+                      onClick={saveEditingSession}
+                      className="px-2 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs rounded transition-colors flex items-center gap-1"
+                      title="Save (Enter)"
+                    >
+                      <Check size={12} />
+                      Save
+                    </button>
+                    <button
+                      onClick={cancelEditingSession}
+                      className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded transition-colors"
+                      title="Cancel (Esc)"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                  {editingSessionValue.trim() && (
+                    <button
+                      onClick={() => {
+                        setEditingSessionValue('');
+                        setEditingSessionError('');
+                      }}
+                      className="text-[11px] text-gray-500 hover:text-red-300 transition-colors"
+                    >
+                      Clear session
+                    </button>
+                  )}
+                  {editingSessionError && (
+                    <div className="flex items-start gap-1.5 text-[11px] text-amber-300 bg-amber-400/10 p-1.5 rounded">
+                      <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
+                      <span>{editingSessionError}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {projects.length === 0 && (

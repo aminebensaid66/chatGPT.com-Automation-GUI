@@ -3,13 +3,13 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Menu, RefreshCw, RotateCcw, AlertCircle } from 'lucide-react';
 import { Project, FeatureState } from '@/types';
-import { getProjects, saveProjects, addProject, removeProject, getProjectState, saveFeatureState, resetProjectState } from '@/lib/projects';
+import { getProjects, saveProjects, addProject, removeProject, updateProject, getProjectState, saveFeatureState, resetProjectState } from '@/lib/projects';
 import { filterFeatures, mergeFeaturesWithState, loadFeatures } from '@/lib/features';
 import { ProjectSelector } from '@/components/ProjectSelector';
 import { FeatureCard } from '@/components/FeatureCard';
 import { FilterBar } from '@/components/FilterBar';
 import { Stats } from '@/components/Stats';
-import { RunPanel } from '@/components/RunPanel';
+import { RunnerPanel } from '@/components/RunnerPanel';
 
 export default function Home() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -22,6 +22,15 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Counter the RunnerPanel bumps to ask the ProjectSelector to open its
+  // inline session editor. We use a counter (not a boolean) so repeated
+  // clicks on the same project re-trigger the effect.
+  const [editSessionRequest, setEditSessionRequest] = useState(0);
+
+  const handleRequestEditSession = () => {
+    setSidebarOpen(true);
+    setEditSessionRequest((n) => n + 1);
+  };
 
   // Load projects on mount
   useEffect(() => {
@@ -85,6 +94,18 @@ export default function Home() {
     if (selectedProject?.id === id) {
       setSelectedProject(remaining[0] || null);
       setFeatures([]);
+    }
+  };
+
+  const handleUpdateProject = (id: string, updates: Partial<Project>) => {
+    updateProject(id, updates);
+    const refreshed = getProjects();
+    setProjects(refreshed);
+    // Keep selectedProject in sync so RunnerPanel sees the new conversationId
+    // immediately, without needing a re-select.
+    if (selectedProject?.id === id) {
+      const updated = refreshed.find((p) => p.id === id);
+      if (updated) setSelectedProject(updated);
     }
   };
 
@@ -183,6 +204,8 @@ export default function Home() {
               onSelect={handleProjectSelect}
               onAdd={handleAddProject}
               onRemove={handleRemoveProject}
+              onUpdate={handleUpdateProject}
+              editSessionRequest={editSessionRequest}
             />
           </aside>
         )}
@@ -282,11 +305,12 @@ export default function Home() {
         </main>
       </div>
 
-      {/* Run Panel */}
-      <RunPanel
+      {/* Runner Panel */}
+      <RunnerPanel
         selectedFeatures={selectedFeatures}
         onClearSelection={handleClearSelection}
         selectedProject={selectedProject}
+        onRequestEditSession={handleRequestEditSession}
       />
 
       {/* Bottom padding for fixed panel */}

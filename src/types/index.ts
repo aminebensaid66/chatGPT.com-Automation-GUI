@@ -14,6 +14,7 @@ export interface Project {
   folderPath: string;        // Root folder of the project (e.g., /Users/.../chatgpt-prompt-runner)
   featuresPath?: string;     // Computed: folderPath + '/features.json'
   runnerPath?: string;       // Computed: same as folderPath
+  conversationId?: string;   // ChatGPT conversation (session) UUID used for this project's runs
 }
 
 export type FeatureStatus = 'pending' | 'in-progress' | 'completed' | 'failed';

@@ -6,6 +6,22 @@ export interface ElectronAPI {
     data?: any[];
     error?: string;
   }>;
+  runFeatures: (params: {
+    projectPath: string;
+    featureIds: string[];
+    conversationId?: string;
+  }) => Promise<{
+    success: boolean;
+    code?: number;
+    output?: string;
+    errorOutput?: string;
+    error?: string;
+  }>;
+  stopRunner: () => Promise<{ success: boolean; error?: string }>;
+  isRunnerActive: () => Promise<boolean>;
+  onRunnerOutput: (callback: (data: { type: string; data: string }) => void) => void;
+  onRunnerStatus: (callback: (data: any) => void) => void;
+  removeRunnerListeners: () => void;
 }
 
 declare global {

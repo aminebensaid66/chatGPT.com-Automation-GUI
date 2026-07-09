@@ -40,6 +40,8 @@ export function addProject(project: Omit<Project, 'id'> & { id?: string }) {
   const newProject: Project = {
     ...project,
     id: project.id || Date.now().toString(),
+    // Store conversationId only when it's a non-empty trimmed string.
+    conversationId: project.conversationId?.trim() || undefined,
   };
   projects.push(newProject);
   saveProjects(projects);
@@ -55,7 +57,14 @@ export function updateProject(id: string, updates: Partial<Project>) {
   const projects = getProjects();
   const index = projects.findIndex((p) => p.id === id);
   if (index !== -1) {
-    projects[index] = { ...projects[index], ...updates };
+    // Normalize conversationId: trim, treat empty as "unset".
+    const normalizedUpdates: Partial<Project> = {
+      ...updates,
+      ...(updates.conversationId !== undefined
+        ? { conversationId: updates.conversationId.trim() || undefined }
+        : {}),
+    };
+    projects[index] = { ...projects[index], ...normalizedUpdates };
     saveProjects(projects);
   }
 }
