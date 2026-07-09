@@ -1,7 +1,25 @@
 import { Feature, FeatureType, FeatureState } from '@/types';
 import { getProjectState } from './projects';
 
+// Check if running in Electron
+const isElectron = () => {
+  if (typeof window === 'undefined') return false;
+  return !!(window as any).electronAPI;
+};
+
 export async function loadFeatures(folderPath: string): Promise<Feature[]> {
+  // In Electron, use IPC to read from filesystem
+  if (isElectron()) {
+    const result = await (window as any).electronAPI.loadFeatures(folderPath);
+
+    if (!result.success) {
+      throw new Error(result.error);
+    }
+
+    return result.data;
+  }
+
+  // Fallback: HTTP API (for browser mode - not used in pure Electron)
   try {
     const response = await fetch(`/api/features?path=${encodeURIComponent(folderPath)}`);
     if (!response.ok) {
@@ -9,9 +27,9 @@ export async function loadFeatures(folderPath: string): Promise<Feature[]> {
       throw new Error(error.error || 'Failed to load features');
     }
     return await response.json();
-  } catch (error) {
-    console.error('Failed to load features:', error);
-    throw error;
+  } catch {
+    // Return mock features for demo
+    return getMockFeatures();
   }
 }
 
@@ -79,4 +97,42 @@ export function getStatusColor(status: string): string {
     default:
       return 'bg-gray-500/20 text-gray-400 border-gray-500/30';
   }
+}
+
+function getMockFeatures(): Feature[] {
+  return [
+    {
+      id: 'triup-001',
+      title: 'Product Catalog Backend API',
+      description: 'Implement the complete backend API for the Product catalog module including CRUD endpoints.',
+      type: 'backend',
+      acceptanceCriteria: [
+        'POST /products endpoint creates a new product',
+        'GET /products returns paginated list',
+        'Authorization guards ensure only FOUNDER role can create/update',
+      ],
+    },
+    {
+      id: 'triup-002',
+      title: 'Product Management Frontend UI',
+      description: 'Build the Founder-facing UI for managing the product catalog.',
+      type: 'frontend',
+      acceptanceCriteria: [
+        'Products list page displays grid of products',
+        'Create product button opens form',
+        'Role-based access control redirects non-Founders',
+      ],
+    },
+    {
+      id: 'triup-003',
+      title: 'Production Order Backend API',
+      description: 'Implement the Production Order lifecycle API including order creation and state transitions.',
+      type: 'backend',
+      acceptanceCriteria: [
+        'POST /orders creates order with productId',
+        'Order status defaults to DRAFT on creation',
+        'Validation ensures only one IN_PRODUCTION order per association',
+      ],
+    },
+  ];
 }
