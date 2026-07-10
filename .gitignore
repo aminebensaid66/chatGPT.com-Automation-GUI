@@ -30,6 +30,10 @@ build/
 .env.test.local
 .env.production.local
 
+# TypeScript incremental build cache
+*.tsbuildinfo
+tsconfig.tsbuildinfo
+
 # Debug logs
 npm-debug.log*
 yarn-debug.log*
@@ -64,6 +68,10 @@ Thumbs.db
 coverage/
 .nyc_output/
 
+# Test runner cache (vitest)
+.vitest/
+.vitest-cache/
+
 # Temporary files
 tmp/
 temp/
@@ -95,3 +103,6 @@ Caches/
 *.msix
 *.msm
 *.msp
+
+# Tauri (not used here, but harmless if present)
+src-tauri/target/
