@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Trash2, FolderOpen, Folder, X, AlertCircle, FolderPlus, Pencil, Check } from 'lucide-react';
 import { Project } from '@/types';
 
@@ -54,15 +54,30 @@ export function ProjectSelector({
   const [editingSessionFor, setEditingSessionFor] = useState<string | null>(null);
   const [editingSessionValue, setEditingSessionValue] = useState('');
   const [editingSessionError, setEditingSessionError] = useState('');
+  // True right after a successful save, so we can flash "Saved" and
+  // keep the editor open with the just-saved value as confirmation.
+  const [justSavedSession, setJustSavedSession] = useState(false);
+  // Ref the Cancel/Escape path sets, so the input's onBlur knows to skip
+  // the auto-save and let the cancel go through cleanly.
+  const cancelEditRef = useRef(false);
 
   // When the parent bumps editSessionRequest, open the editor for the
   // currently selected project. Effect-driven so the user can keep the sidebar
   // closed and still have it open via the "Add session" link in RunnerPanel.
+  //
+  // We track the last-handled request in a ref so that a re-render triggered
+  // by an *unrelated* `selectedProject` reference change (e.g. after the
+  // project is updated and the parent passes a new object) does NOT reopen
+  // the editor right after the user just saved.
+  const lastHandledEditRequest = useRef(0);
   useEffect(() => {
-    if (editSessionRequest && selectedProject) {
+    if (editSessionRequest && editSessionRequest !== lastHandledEditRequest.current && selectedProject) {
+      lastHandledEditRequest.current = editSessionRequest;
+      cancelEditRef.current = false;
       setEditingSessionFor(selectedProject.id);
       setEditingSessionValue(selectedProject.conversationId ?? '');
       setEditingSessionError('');
+      setJustSavedSession(false);
     }
   }, [editSessionRequest, selectedProject]);
 
@@ -193,28 +208,47 @@ export function ProjectSelector({
   };
 
   const startEditingSession = (project: Project) => {
+    cancelEditRef.current = false;
     setEditingSessionFor(project.id);
     setEditingSessionValue(project.conversationId ?? '');
     setEditingSessionError('');
+    setJustSavedSession(false);
   };
 
   const cancelEditingSession = () => {
+    cancelEditRef.current = true;
     setEditingSessionFor(null);
     setEditingSessionValue('');
     setEditingSessionError('');
+    setJustSavedSession(false);
   };
 
-  const saveEditingSession = () => {
-    if (!editingSessionFor) return;
+  // Save without closing the editor — used by Save button, Enter, and
+  // input blur. Returns true on success.
+  const commitSession = (): boolean => {
+    if (!editingSessionFor) return false;
     const trimmed = editingSessionValue.trim();
     if (trimmed && !isValidConversationId(trimmed)) {
       setEditingSessionError('Must be a UUID (e.g. 6a4e65f1-09d4-83ea-9b97-91d8ce1ebdbb)');
-      return;
+      return false;
     }
     onUpdate(editingSessionFor, { conversationId: trimmed || undefined });
-    setEditingSessionFor(null);
-    setEditingSessionValue('');
+    // Sync the value shown in the input to the canonical (trimmed) form.
+    setEditingSessionValue(trimmed);
     setEditingSessionError('');
+    setJustSavedSession(true);
+    return true;
+  };
+
+  // Save and auto-close after a brief "Saved!" flash. Used by Enter and the
+  // explicit Save button — these are intentional saves where the user has
+  // finished editing.
+  const saveAndClose = () => {
+    if (!commitSession()) return;
+    setTimeout(() => {
+      setEditingSessionFor(null);
+      setJustSavedSession(false);
+    }, 1200);
   };
 
   return (
@@ -430,19 +464,41 @@ export function ProjectSelector({
                       onChange={(e) => {
                         setEditingSessionValue(e.target.value);
                         if (editingSessionError) setEditingSessionError('');
+                        if (justSavedSession) setJustSavedSession(false);
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') saveEditingSession();
-                        if (e.key === 'Escape') cancelEditingSession();
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          saveAndClose();
+                        }
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          cancelEditingSession();
+                        }
+                      }}
+                      onBlur={() => {
+                        // Auto-save on blur so the value is never silently lost.
+                        // Skip if the user is explicitly cancelling or if there's
+                        // a validation error to surface.
+                        if (cancelEditRef.current) return;
+                        if (editingSessionError) return;
+                        saveAndClose();
                       }}
                       placeholder="6a4e65f1-09d4-83ea-9b97-91d8ce1ebdbb"
-                      className="flex-1 px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-xs text-white placeholder-gray-500 focus:border-blue-500 focus:outline-none font-mono"
+                      className={`flex-1 px-2 py-1.5 bg-gray-900 rounded text-xs text-white placeholder-gray-500 focus:outline-none font-mono border transition-colors ${
+                        justSavedSession
+                          ? 'border-emerald-500'
+                          : editingSessionError
+                          ? 'border-amber-500'
+                          : 'border-gray-700 focus:border-blue-500'
+                      }`}
                       spellCheck={false}
                       autoCapitalize="off"
                       autoCorrect="off"
                     />
                     <button
-                      onClick={saveEditingSession}
+                      onMouseDown={(e) => e.preventDefault() /* prevent input blur */}
+                      onClick={saveAndClose}
                       className="px-2 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs rounded transition-colors flex items-center gap-1"
                       title="Save (Enter)"
                     >
@@ -450,6 +506,7 @@ export function ProjectSelector({
                       Save
                     </button>
                     <button
+                      onMouseDown={(e) => e.preventDefault() /* prevent input blur */}
                       onClick={cancelEditingSession}
                       className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded transition-colors"
                       title="Cancel (Esc)"
@@ -457,7 +514,13 @@ export function ProjectSelector({
                       <X size={12} />
                     </button>
                   </div>
-                  {editingSessionValue.trim() && (
+                  {justSavedSession && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 p-1.5 rounded">
+                      <Check size={12} className="flex-shrink-0" />
+                      <span>Session saved — closing…</span>
+                    </div>
+                  )}
+                  {editingSessionValue.trim() && !justSavedSession && (
                     <button
                       onClick={() => {
                         setEditingSessionValue('');
