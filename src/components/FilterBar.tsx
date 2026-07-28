@@ -25,7 +25,10 @@ const typeOptions = [
   { value: 'all', label: 'All Types' },
   { value: 'frontend', label: 'Frontend' },
   { value: 'backend', label: 'Backend' },
+  { value: 'fullstack', label: 'Full stack' },
   { value: 'both', label: 'Both' },
+  { value: 'infrastructure', label: 'Infrastructure' },
+  { value: 'documentation', label: 'Documentation' },
 ];
 
 export function FilterBar({

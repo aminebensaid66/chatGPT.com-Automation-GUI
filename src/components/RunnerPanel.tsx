@@ -3,6 +3,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { Play, Square, Copy, Check, Terminal, X, RotateCcw, MessageSquare, AlertCircle } from 'lucide-react';
 import { FeatureState, Project } from '@/types';
+import { getProjects } from '@/lib/projects';
+
+const PROMPT_RUNNER_PATH = '/Users/aminebensaid/Documents/projects/chatgpt-prompt-runner';
 
 interface RunnerPanelProps {
   selectedFeatures: FeatureState[];
@@ -44,10 +47,19 @@ export function RunnerPanel({
     api.onRunnerStatus((data: any) => {
       if (data.status === 'started') {
         setIsRunning(true);
-        setOutput(prev => [...prev, `▶ Started runner in ${data.projectPath}`]);
+        setOutput(prev => [
+          ...prev,
+          `▶ Started prompt runner in ${data.runnerPath || PROMPT_RUNNER_PATH}`,
+          `Using features from ${data.featuresPath || `${data.projectPath}/features.json`}`,
+        ]);
       } else if (data.status === 'completed') {
         setIsRunning(false);
-        setOutput(prev => [...prev, `✓ Runner exited with code ${data.code}`]);
+        setOutput(prev => [
+          ...prev,
+          data.code === 0
+            ? '✓ Runner completed successfully'
+            : `✗ Runner exited with code ${data.code}`,
+        ]);
       } else if (data.status === 'error') {
         setIsRunning(false);
         setOutput(prev => [...prev, `✗ Error: ${data.error}`]);
@@ -66,17 +78,31 @@ export function RunnerPanel({
     }
   }, [output]);
 
+  const getSavedConversationId = () => {
+    if (!selectedProject) return '';
+
+    const latestProject = getProjects().find(
+      (project) =>
+        project.id === selectedProject.id ||
+        project.folderPath === selectedProject.folderPath
+    );
+
+    return (latestProject?.conversationId || selectedProject.conversationId || '').trim();
+  };
+
   const generateCommand = () => {
     const ids = selectedFeatures.map(f => f.id).join(',');
+    const savedConversationId = getSavedConversationId();
 
     if (!selectedProject) {
       return `npm run start -- --ids ${ids}`;
     }
 
-    const baseCommand = `cd "${selectedProject.folderPath}" && npm run start --`;
+    const featuresPath = `${selectedProject.folderPath}/features.json`;
+    const baseCommand = `cd "${PROMPT_RUNNER_PATH}" && npm run start -- --features "${featuresPath}"`;
 
-    if (conversationId) {
-      return `${baseCommand} --conversation "${conversationId}" --ids ${ids}`;
+    if (savedConversationId) {
+      return `${baseCommand} --conversation "${savedConversationId}" --ids ${ids}`;
     }
     return `${baseCommand} --ids ${ids}`;
   };
@@ -89,15 +115,29 @@ export function RunnerPanel({
     setShowTerminal(true);
 
     try {
+      const savedConversationId = getSavedConversationId();
+      if (!savedConversationId) {
+        setIsRunning(false);
+        setOutput([
+          '✗ No ChatGPT session ID is saved for this project.',
+          'Use Add session in the runner panel, then run again.',
+        ]);
+        onRequestEditSession?.();
+        return;
+      }
+
       const api = (window as any).electronAPI;
       const result = await api.runFeatures({
         projectPath: selectedProject.folderPath,
         featureIds: selectedFeatures.map(f => f.id),
-        conversationId: conversationId || undefined,
+        conversationId: savedConversationId,
       });
 
-      if (!result.success) {
-        setOutput(prev => [...prev, `✗ Error: ${result.error}`]);
+      if (!result.success && result.code === undefined) {
+        setOutput(prev => [
+          ...prev,
+          `✗ Error: ${result.error || 'The runner could not be started.'}`,
+        ]);
       }
     } catch (error) {
       setOutput(prev => [...prev, `✗ Error: ${error}`]);

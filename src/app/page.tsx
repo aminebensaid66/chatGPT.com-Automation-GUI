@@ -11,6 +11,22 @@ import { FilterBar } from '@/components/FilterBar';
 import { Stats } from '@/components/Stats';
 import { RunnerPanel } from '@/components/RunnerPanel';
 
+async function findInitialProject(projects: Project[]): Promise<Project | null> {
+  if (projects.length === 0) return null;
+  if (typeof window === 'undefined' || !window.electronAPI?.validateFeaturesFolder) {
+    return projects[0];
+  }
+
+  for (const project of projects) {
+    const result = await window.electronAPI.validateFeaturesFolder(project.folderPath);
+    if (result.success) {
+      return project;
+    }
+  }
+
+  return null;
+}
+
 export default function Home() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
@@ -34,11 +50,20 @@ export default function Home() {
 
   // Load projects on mount
   useEffect(() => {
+    let cancelled = false;
+
     const loaded = getProjects();
     setProjects(loaded);
-    if (loaded.length > 0 && !selectedProject) {
-      setSelectedProject(loaded[0]);
-    }
+
+    findInitialProject(loaded).then((project) => {
+      if (!cancelled) {
+        setSelectedProject(project);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Load features when project changes

@@ -11,6 +11,31 @@ const isDev = !app.isPackaged;
 let mainWindow;
 let activeRunner = null; // Track running process
 
+function signalRunnerProcess(child, signal) {
+  if (!child || !child.pid) return false;
+
+  try {
+    if (process.platform !== 'win32') {
+      // Runs are spawned as their own process groups so npm, tsx, and the
+      // actual runner receive the same signal. The runner then closes its
+      // Playwright browser context before exiting.
+      process.kill(-child.pid, signal);
+    } else {
+      child.kill(signal);
+    }
+    return true;
+  } catch (error) {
+    if (error.code !== 'ESRCH') {
+      console.error(`Failed to signal runner process group with ${signal}:`, error);
+    }
+    return false;
+  }
+}
+
+function getRunnerPath() {
+  return process.env.PROMPT_RUNNER_PATH || path.resolve(process.cwd(), '..', 'chatgpt-prompt-runner');
+}
+
 async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -32,7 +57,7 @@ async function createWindow() {
     mainWindow = null;
     // Kill any running process
     if (activeRunner) {
-      activeRunner.kill();
+      signalRunnerProcess(activeRunner, 'SIGTERM');
       activeRunner = null;
     }
   });
@@ -101,22 +126,54 @@ ipcMain.handle('pick-folder', async () => {
   return null;
 });
 
+async function assertFeaturesFile(folderPath) {
+  if (!folderPath || typeof folderPath !== 'string') {
+    throw new Error('Project folder path is required');
+  }
+
+  const featuresPath = path.join(folderPath, 'features.json');
+  try {
+    await fs.access(featuresPath);
+  } catch {
+    throw new Error(`features.json not found at ${featuresPath}`);
+  }
+
+  return featuresPath;
+}
+
+async function readFeaturesFile(featuresPath) {
+  const content = await fs.readFile(featuresPath, 'utf-8');
+  let features;
+
+  try {
+    features = JSON.parse(content);
+  } catch (error) {
+    throw new Error(`Invalid JSON in ${featuresPath}: ${error.message}`);
+  }
+
+  if (!Array.isArray(features)) {
+    throw new Error(`features.json must contain an array of features: ${featuresPath}`);
+  }
+
+  return features;
+}
+
+// IPC handler for validating a project folder without loading feature data
+ipcMain.handle('validate-features-folder', async (event, folderPath) => {
+  try {
+    const featuresPath = await assertFeaturesFile(folderPath);
+    await readFeaturesFile(featuresPath);
+    return { success: true, featuresPath };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 // IPC handler for loading features from filesystem
 ipcMain.handle('load-features', async (event, folderPath) => {
   try {
-    const featuresPath = path.join(folderPath, 'features.json');
-    try {
-      await fs.access(featuresPath);
-    } catch {
-      throw new Error(`features.json not found at ${featuresPath}`);
-    }
-
-    const content = await fs.readFile(featuresPath, 'utf-8');
-    const features = JSON.parse(content);
-
-    if (!Array.isArray(features)) {
-      throw new Error('features.json must contain an array of features');
-    }
+    const featuresPath = await assertFeaturesFile(folderPath);
+    const features = await readFeaturesFile(featuresPath);
 
     return { success: true, data: features };
   } catch (error) {
@@ -135,20 +192,24 @@ ipcMain.handle('run-features', async (event, { projectPath, featureIds, conversa
 
     // Build command
     const idsString = featureIds.join(',');
-    let command = `npm run start -- --ids ${idsString}`;
+    const runnerPath = getRunnerPath();
+    const featuresPath = path.join(projectPath, 'features.json');
+    let command = `cd "${runnerPath}" && npm run start -- --features "${featuresPath}" --ids ${idsString}`;
 
     if (conversationId) {
       command += ` --conversation "${conversationId}"`;
     }
 
     console.log('Running command:', command);
-    console.log('In directory:', projectPath);
+    console.log('Runner directory:', runnerPath);
+    console.log('Features file:', featuresPath);
 
     // Spawn the process
-    const child = spawn('npm', ['run', 'start', '--', '--ids', idsString, ...(conversationId ? ['--conversation', conversationId] : [])], {
-      cwd: projectPath,
+    const child = spawn('npm', ['run', 'start', '--', '--features', featuresPath, '--ids', idsString, ...(conversationId ? ['--conversation', conversationId] : [])], {
+      cwd: runnerPath,
       env: { ...process.env, FORCE_COLOR: '1' },
-      shell: true,
+      shell: false,
+      detached: process.platform !== 'win32',
     });
 
     activeRunner = child;
@@ -159,7 +220,9 @@ ipcMain.handle('run-features', async (event, { projectPath, featureIds, conversa
     mainWindow.webContents.send('runner-status', {
       status: 'started',
       command,
-      projectPath
+      projectPath,
+      runnerPath,
+      featuresPath,
     });
 
     child.stdout.on('data', (data) => {
@@ -225,12 +288,13 @@ ipcMain.handle('run-features', async (event, { projectPath, featureIds, conversa
 // IPC handler for stopping the runner
 ipcMain.handle('stop-runner', async () => {
   if (activeRunner) {
-    activeRunner.kill('SIGTERM');
+    const runnerToStop = activeRunner;
+    signalRunnerProcess(runnerToStop, 'SIGTERM');
 
     // Force kill after 5 seconds if still running
     setTimeout(() => {
-      if (activeRunner) {
-        activeRunner.kill('SIGKILL');
+      if (activeRunner === runnerToStop) {
+        signalRunnerProcess(runnerToStop, 'SIGKILL');
         activeRunner = null;
       }
     }, 5000);
@@ -252,7 +316,7 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (activeRunner) {
-    activeRunner.kill();
+    signalRunnerProcess(activeRunner, 'SIGTERM');
     activeRunner = null;
   }
   if (process.platform !== 'darwin') {

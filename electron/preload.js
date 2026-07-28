@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Load features from filesystem
   loadFeatures: (folderPath) => ipcRenderer.invoke('load-features', folderPath),
 
+  // Validate project folder
+  validateFeaturesFolder: (folderPath) => ipcRenderer.invoke('validate-features-folder', folderPath),
+
   // Run features directly
   runFeatures: (params) => ipcRenderer.invoke('run-features', params),
 

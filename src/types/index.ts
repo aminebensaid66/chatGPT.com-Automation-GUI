@@ -1,4 +1,10 @@
-export type FeatureType = 'frontend' | 'backend' | 'both';
+export type FeatureType =
+  | 'frontend'
+  | 'backend'
+  | 'fullstack'
+  | 'both'
+  | 'infrastructure'
+  | 'documentation';
 
 export interface Feature {
   id: string;

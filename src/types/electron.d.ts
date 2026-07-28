@@ -6,6 +6,11 @@ export interface ElectronAPI {
     data?: any[];
     error?: string;
   }>;
+  validateFeaturesFolder: (folderPath: string) => Promise<{
+    success: boolean;
+    featuresPath?: string;
+    error?: string;
+  }>;
   runFeatures: (params: {
     projectPath: string;
     featureIds: string[];

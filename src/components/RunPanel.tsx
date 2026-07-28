@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { Play, Copy, Check, Terminal, X, Code } from 'lucide-react';
 import { FeatureState, Project } from '@/types';
 
+const PROMPT_RUNNER_PATH = '/Users/aminebensaid/Documents/projects/chatgpt-prompt-runner';
+
 interface RunPanelProps {
   selectedFeatures: FeatureState[];
   onClearSelection: () => void;
@@ -23,7 +25,8 @@ export function RunPanel({ selectedFeatures, onClearSelection, selectedProject }
       return `npm run start -- --ids ${ids}`;
     }
 
-    const baseCommand = `cd "${selectedProject.folderPath}" && npm run start --`;
+    const featuresPath = `${selectedProject.folderPath}/features.json`;
+    const baseCommand = `cd "${PROMPT_RUNNER_PATH}" && npm run start -- --features "${featuresPath}"`;
 
     if (conversationId) {
       return `${baseCommand} --conversation "${conversationId}" --ids ${ids}`;
