@@ -1,223 +1,86 @@
-# ChatGPT Prompt Runner - Pure Electron App
+# ChatGPT Prompt Runner GUI
 
-A **native macOS desktop app** for managing and running ChatGPT prompt features. Everything runs locally - no dev server, no HTTP requests, just native filesystem access!
+A local macOS desktop interface for organizing projects and reusable feature prompts. The application combines a statically exported Next.js interface with Electron's native filesystem and dialog APIs, so it runs without a local web server.
 
-## 🚀 Quick Start
+## Features
+
+- Add and switch between local projects
+- Select project folders through the native macOS dialog
+- Read project feature definitions from local files
+- Search and filter pending, active, completed, or failed work
+- Select individual features or batches
+- Generate commands for the companion prompt runner
+- Run entirely through Electron IPC without an HTTP API
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[Next.js / React renderer] <-->|isolated IPC| PRELOAD[Electron preload bridge]
+    PRELOAD --> MAIN[Electron main process]
+    MAIN --> FS[Local project files]
+    MAIN --> DIALOG[Native folder dialog]
+```
+
+The renderer does not receive unrestricted Node.js access. The preload bridge exposes only the operations required by the interface.
+
+## Requirements
+
+- macOS
+- Node.js 20+
+- npm
+
+## Development
 
 ```bash
-cd /Users/aminebensaid/Documents/projects/chatgpt-prompt-runner-gui
-./run-electron.sh
-```
-
-That's it! The script will:
-1. Install dependencies (first time)
-2. Build Next.js to static files (if needed)
-3. Launch the Electron app
-
-## 📁 Architecture
-
-```
-┌─────────────────────────────────────────────────────────┐
-│  Electron Main Process (Node.js)                      │
-│  ├─ Native File System Access (read features.json)  │
-│  ├─ Native Dialog (Finder folder picker)              │
-│  └─ IPC Communication with Renderer                   │
-└────────────────────────┬────────────────────────────────┘
-                         │ IPC (inter-process communication)
-┌────────────────────────▼────────────────────────────────┐
-│  Electron Renderer Process                             │
-│  ├─ React/Next.js App (static files)                  │
-│  ├─ No HTTP server needed!                            │
-│  └─ Calls Node.js APIs via window.electronAPI         │
-└─────────────────────────────────────────────────────────┘
-```
-
-## 🎯 Key Features
-
-### ✅ Pure Electron - No Dev Server
-- **No `localhost:3000`** - Everything runs in Electron
-- **No background processes** - Single app window
-- **Faster startup** - Static files load instantly
-- **Works offline** - No network needed
-
-### ✅ Native File System Access
-- Read `features.json` directly from disk
-- No HTTP API routes needed
-- No CORS issues
-- Full access to your filesystem
-
-### ✅ Native Finder Integration
-- Click **Browse** → **Real macOS Finder opens**
-- Select any folder
-- Full path auto-fills
-- No typing needed!
-
-## 🛠️ Development
-
-### First Time Setup
-```bash
+git clone https://github.com/aminebensaid66/chatGPT.com-Automation-GUI.git
+cd chatGPT.com-Automation-GUI
 npm install
+npm run build-and-run
 ```
 
-### Development Mode (with dev tools)
-```bash
-# Build once
-npm run build
+Run the Next.js interface independently during UI development:
 
-# Run Electron with DevTools
+```bash
+npm run dev
+```
+
+Run Electron after producing the static build:
+
+```bash
+npm run build
 npm run electron
 ```
 
-### Production Build (creates .app bundle)
+## Package the application
+
 ```bash
 npm run electron-build
 ```
 
-This creates `release/ChatGPT Prompt Runner.dmg` you can distribute!
+The packaged `.dmg` is written under `release/` for both Intel and Apple Silicon targets configured in `package.json`.
 
-## 📂 Project Structure
+## Repository structure
 
-```
-chatgpt-prompt-runner-gui/
-├── electron/
-│   ├── main.js          # Main process - filesystem + dialogs
-│   └── preload.js       # Bridge between main and renderer
-├── dist/                # Built Next.js static files (auto-generated)
-├── src/
-│   ├── app/             # Next.js app (pages)
-│   ├── components/      # React components
-│   │   └── ProjectSelector.tsx  # Uses window.electronAPI
-│   └── lib/
-│       └── features.ts  # Calls Electron IPC instead of fetch()
-└── package.json
+```text
+├── electron/       # Main process and preload bridge
+├── src/            # Next.js application and components
+├── src-tauri/      # Retained Tauri exploration
+├── package.json
+└── run-electron.sh
 ```
 
-## 🔧 How It Works
+## Security
 
-### Before (Dev Server Mode)
-```
-Browser → HTTP GET localhost:3000 → Next.js Dev Server
-        → HTTP GET /api/features → API Route → fs.readFile
-```
+- Keep Electron context isolation enabled.
+- Do not expose arbitrary filesystem or shell operations to the renderer.
+- Review selected project files before generating or executing commands.
+- This project is not affiliated with or endorsed by OpenAI.
 
-### After (Pure Electron Mode) ✅
-```
-Electron → IPC call load-features() → Main Process → fs.readFileSync
-         ← Returns data directly ← No HTTP involved!
-```
+## Related project
 
-## 🎨 UI Features
+The companion [ChatGPT Prompt Runner](https://github.com/aminebensaid66/chatGPT.com-Automation) handles the browser-based, human-in-the-loop prompt workflow.
 
-- **Add Projects** via native Finder dialog
-- **Quick Select** buttons for common projects
-- **Drag & Drop** folder support
-- **Track Feature Status** (pending/in-progress/completed/failed)
-- **Filter & Search** features
-- **Generate Run Commands** with selected features
+## Status
 
-## 📝 Workflow
-
-1. **Add Project**
-   - Click **+**
-   - Click **Browse** (opens Finder)
-   - Select project folder
-   - Path auto-fills
-   - Click **Add**
-
-2. **Manage Features**
-   - Browse features from loaded `features.json`
-   - Click status icons to track progress
-   - Filter by status/type
-   - Search by keyword
-
-3. **Run Features**
-   - Select features with checkboxes
-   - Enter optional ChatGPT conversation ID
-   - Click **Copy Command**
-   - Paste in terminal to run
-
-## 🔒 Security
-
-- **Context Isolation** enabled - renderer can't access Node.js directly
-- **Preload Script** safely exposes only needed APIs
-- **No Remote Modules** - all communication via IPC
-
-## 🐛 Troubleshooting
-
-### "Built files not found" error
-Run `npm run build` first, then `npm run electron`
-
-### "Cannot find electron" error
-Run `npm install` to install dependencies
-
-### White screen
-Check the DevTools console (Cmd+Option+I) for errors
-
-### Features not loading
-Make sure `features.json` exists in the selected folder
-
-## 📦 Building for Distribution
-
-```bash
-# Build the app
-npm run electron-build
-
-# Find the .dmg in:
-ls release/
-```
-
-You can then:
-- Double-click `.dmg` to install
-- Move app to `/Applications`
-- Share with others!
-
-## 🎉 Advantages Over Browser Version
-
-| Feature | Browser | Pure Electron |
-|---------|---------|---------------|
-| **Dev Server** | Required ❌ | Not needed ✅ |
-| **HTTP Requests** | To localhost ❌ | None (IPC) ✅ |
-| **File System** | Limited ❌ | Full access ✅ |
-| **Folder Picker** | Web API (limited) ❌ | Native Finder ✅ |
-| **Port Conflicts** | Possible ❌ | None ✅ |
-| **Offline** | No ❌ | Yes ✅ |
-| **Startup Speed** | Slow ❌ | Fast ✅ |
-| **Distribution** | URL ❌ | .app file ✅ |
-
-## 💡 Technical Notes
-
-### IPC (Inter-Process Communication)
-
-**Main Process** (Node.js):
-```javascript
-// electron/main.js
-ipcMain.handle('load-features', async (event, folderPath) => {
-  const content = await fs.readFile(
-    path.join(folderPath, 'features.json'), 'utf-8'
-  );
-  return JSON.parse(content);
-});
-```
-
-**Renderer Process** (React):
-```javascript
-// src/lib/features.ts
-const features = await window.electronAPI.loadFeatures(folderPath);
-```
-
-### Static Export
-
-Next.js is configured to export static HTML:
-```javascript
-// next.config.js
-module.exports = {
-  output: 'export',
-  distDir: 'dist',
-}
-```
-
-This creates `dist/index.html` + static assets that Electron loads directly.
-
-## 📄 License
-
-MIT
+Experimental local developer tool. No telemetry or hosted backend is required.
